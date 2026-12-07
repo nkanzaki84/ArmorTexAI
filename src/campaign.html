@@ -151,8 +151,8 @@
           return (m ? '<details class="card" style="margin:10px 12px;box-shadow:none"><summary>' + verBadge(v.Letter) + '<span>' + esc(v.Angle || 'untitled') + '</span><span class="sub">' + esc(v.Subject || 'no subject yet') + '</span>' + (locked ? '<span class="pill">locked</span>' : (!String(v.Body || '').trim() ? '<span class="pill warn">empty</span>' : '')) + (isAdmin && !locked ? '<span class="spacer"></span><button type="button" class="btn sm ghost" data-remove-wording="' + esc(v.Letter) + '" title="Nobody was emailed with this wording yet">Remove</button>' : '') + '</summary>' : '<div>') +
             '<form class="bd verForm" data-letter="' + esc(v.Letter) + '">' +
             (m ? '<div class="grid2"><div class="f"><label>Angle</label><input name="angle" value="' + esc(v.Angle) + '"' + ro + '></div><div class="f"><label>Subject</label><input name="subject" value="' + esc(v.Subject) + '"' + ro + '></div></div>' : '<input type="hidden" name="angle" value="' + esc(v.Angle) + '"><div class="f"><label>Subject</label><input name="subject" value="' + esc(v.Subject) + '"' + ro + '></div>') +
-            '<div class="f"><label>First email</label><textarea name="body" style="min-height:220px"' + ro + '>' + esc(v.Body) + '</textarea></div>' +
-            '<div class="f"><label>Follow-up (same thread, ' + c.followUpDays + ' business days later, only one)</label><textarea name="followUpBody" style="min-height:80px"' + ro + '>' + esc(v['Follow Up Body']) + '</textarea></div>' +
+            '<div class="f"><label>First email</label>' + insertBar('body', !ro, true) + '<textarea name="body" style="min-height:220px"' + ro + '>' + esc(v.Body) + '</textarea></div>' +
+            '<div class="f"><label>Follow-up (same thread, ' + c.followUpDays + ' business days later, only one)</label>' + insertBar('followUpBody', !ro, false) + '<textarea name="followUpBody" style="min-height:80px"' + ro + '>' + esc(v['Follow Up Body']) + '</textarea></div>' +
             '<div class="problems"></div>' +
             (isAdmin && !locked ? '<div class="row"><button class="btn primary" type="submit">' + (m ? 'Save wording ' + esc(v.Letter) : 'Save email') + '</button><span class="sub">Saving checks the footer rules.</span></div>' : '') + '</form>' +
             (isAdmin ? '<div class="bd" style="border-top:1px dashed var(--line);background:#fffaf0"><div class="row" style="flex-wrap:wrap;gap:8px"><span class="pill" style="background:#fff3e0;color:#b25e00">🛠 owner tool</span><label class="sub" style="margin:0">See it as</label><select class="inline-input testAs" data-letter="' + esc(v.Letter) + '" style="max-width:260px"><option value="sample">Loretta Nelson (made up)</option></select><button type="button" class="btn sm" data-preview="' + esc(v.Letter) + '">👁 Preview</button><button type="button" class="btn sm navy" data-testsend="' + esc(v.Letter) + '" title="Sends the saved wording to your own inbox: first email, then the follow-up in the same thread. Not logged.">✉️ Send a test to me</button></div><div class="testPreview" data-letter="' + esc(v.Letter) + '" style="display:none;margin-top:10px"></div></div>' : '') +
@@ -195,6 +195,35 @@
         });
       }
     }
+    // One-click inserts: fill-in words at the cursor, and the footer (address + opt-out line from Settings) at the end.
+    var INSERT_WORDS = [['{{first}}', 'first name'], ['{{name}}', 'full name'], ['{{company}}', 'brokerage'], ['{{area}}', 'area / city'], ['{{rep}}', 'whoever presses Send']];
+    function insertBar(field, editable, withFooter) {
+      if (!editable) return '';
+      return '<div class="row insertBar" data-field="' + esc(field) + '" style="flex-wrap:wrap;gap:6px;margin:0 0 6px"><span class="sub">Insert</span>' +
+        INSERT_WORDS.map(function (w) { return '<button type="button" class="chip" data-insert="' + esc(w[0]) + '" title="' + esc(w[1]) + '">' + esc(w[0]) + '</button>'; }).join('') +
+        (withFooter ? '<button type="button" class="chip" data-insert-footer="1" title="The business address and opt-out line from Settings → Sending. Every email must carry both, word for word.">📍 Address + opt-out line</button>' : '') + '</div>';
+    }
+    function insertAtCursor(ta, text) {
+      var s = ta.selectionStart || 0, e = ta.selectionEnd || 0, v = ta.value;
+      ta.value = v.slice(0, s) + text + v.slice(e);
+      ta.focus(); ta.selectionStart = ta.selectionEnd = s + text.length;
+    }
+    function insertFooter(ta) {
+      var f = (data && data.footer) || {}, lines = [];
+      if (!f.address || !f.optOut) { toast('Fill in the business address and opt-out line on Settings → Sending first.', 'error'); return; }
+      var lower = ta.value.toLowerCase();
+      if (lower.indexOf(f.address.toLowerCase()) === -1) lines.push(f.address);
+      if (lower.indexOf(f.optOut.toLowerCase()) === -1) lines.push(f.optOut);
+      if (!lines.length) { toast('Both are already in this email.', 'success'); return; }
+      ta.value = ta.value.replace(/\s+$/, '') + '\n\n' + lines.join('\n') + '\n';
+      ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length;
+    }
+    on($('tab-copy'), 'click', function (e) {
+      var b = e.target.closest('[data-insert],[data-insert-footer]'); if (!b) return;
+      var bar = b.closest('.insertBar'), ta = bar && bar.parentElement.querySelector('textarea'); if (!ta || ta.readOnly) return;
+      if (b.dataset.insertFooter) insertFooter(ta); else insertAtCursor(ta, b.dataset.insert);
+    });
+
     function wireWordingForms() {
       $('tab-copy').querySelectorAll('[data-remove-wording]').forEach(function (b) {
         b.addEventListener('click', function (e) {
@@ -320,7 +349,7 @@
           return '<div class="card" style="margin:10px 12px;box-shadow:none"><div class="hd"><h3 style="margin:0">Step ' + esc(st.n) + '</h3>' + (st.locked ? '<span class="pill">🔒 sent to ' + st.sent + '</span>' : st.problems.length ? '<span class="pill warn">' + st.problems.length + ' to fix</span>' : '<span class="pill ok">ready</span>') + '<div class="spacer"></div>' + (isAdmin && !st.locked ? '<button type="button" class="btn sm ghost" data-remove-step="' + esc(st.n) + '">Remove</button>' : '') + '</div>' +
             '<form class="bd stepForm" data-n="' + esc(st.n) + '">' +
             '<div class="grid2"><div class="f"><label>Goes out on <span class="req">*</span></label><input name="sendOn" type="date" value="' + esc(st.sendOn) + '"' + dis + '><span class="sub">Shows on Today that day; a person presses Send.</span></div><div class="f"><label>Subject <span class="req">*</span></label><input name="subject" value="' + esc(st.subject) + '"' + ro + '></div></div>' +
-            '<div class="f"><label>Email</label><textarea name="body" style="min-height:200px"' + ro + '>' + esc(st.body) + '</textarea></div>' +
+            '<div class="f"><label>Email</label>' + insertBar('body', !ro, true) + '<textarea name="body" style="min-height:200px"' + ro + '>' + esc(st.body) + '</textarea></div>' +
             '<div class="problems">' + (st.problems.length && !st.locked ? st.problems.map(function (p) { return '<div class="problem">' + esc(p) + '</div>'; }).join('') : '') + '</div>' +
             (isAdmin && !st.locked ? '<div class="row"><button class="btn primary" type="submit">Save step ' + esc(st.n) + '</button><span class="sub">Saving checks the footer rules.</span></div>' : '') + '</form>' +
             (isAdmin ? '<div class="bd" style="border-top:1px dashed var(--line);background:#fffaf0"><div class="row" style="flex-wrap:wrap;gap:8px"><span class="pill" style="background:#fff3e0;color:#b25e00">🛠 owner tool</span><label class="sub" style="margin:0">See it as</label><select class="inline-input testAs" data-letter="' + esc(st.n) + '" style="max-width:260px"><option value="sample">Loretta Nelson (made up)</option></select><button type="button" class="btn sm" data-preview="' + esc(st.n) + '">👁 Preview</button><button type="button" class="btn sm navy" data-testsend="' + esc(st.n) + '">✉️ Send a test to me</button></div><div class="testPreview" data-letter="' + esc(st.n) + '" style="display:none;margin-top:10px"></div></div>' : '') + '</div>';

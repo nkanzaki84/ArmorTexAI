@@ -214,6 +214,7 @@ function getCampaign(id, opts) {
     plan: _isSeries_(c) ? { days: [], people: {}, firstsLeft: 0, followUpsQueued: 0, cap: 0, sendingDays: '', finish: '' } : _campaignPlan_(c, partners, emails, now),
     lists: listSourceLists(),
     reengageDays: _campaignCtx_().reengageDays,
+    footer: { address: String(_setting_(SETTING.BUSINESS_ADDRESS) || '').trim(), optOut: String(_setting_(SETTING.OPT_OUT_LINE) || '').trim() },   // what the editors insert with one click
     curated: listLists(),
     earlier: _readTab_(TAB.CAMPAIGNS).filter(function (x) { return String(x['ID']) !== String(id) && String(x['Partner Type']) === String(c['Partner Type']); }).map(function (x) { return { id: String(x['ID']), name: String(x['Name']), status: String(x['Status']), noReply: _campaignNoReplyCount_(String(x['ID'])) }; }),
     stageOptions: ['Prospect', 'Contacted', 'Replied'],
