@@ -9,7 +9,7 @@
  */
 
 // ===== App version (bump on every /exec deploy; shows in the footer) =====
-const APP_VERSION    = '0.19.2';
+const APP_VERSION    = '0.20.0';
 const APP_BUILD_DATE = '2026-12-07';
 
 // ===== Script Property keys =====
@@ -346,6 +346,12 @@ const COLD_RESPONSES = ['Not interested', 'Bounced', 'Opted out'];   // a reply 
 const SOCIAL_PLATFORMS = ['Instagram', 'Facebook', 'Google Business', 'LinkedIn', 'TikTok', 'Nextdoor'];
 const SOCIAL_STATUSES = ['idea', 'draft', 'ready', 'posted'];
 const CONTENT_KINDS = ['photo', 'video', 'graphic', 'caption', 'email', 'document', 'testimonial', 'link'];
+// Uploads from the Content library land in this Drive folder (created once by the owner, shared with the domain so
+// everyone's uploads go into the same place); the folder id is kept in a Script Property so every user finds it.
+const CONTENT_FOLDER_NAME = 'ArmorTex Content Library';
+const PROP_CONTENT_FOLDER_ID = 'CONTENT_FOLDER_ID';
+const CONTENT_MAX_UPLOAD_MB = 25;   // one google.script.run call carries the whole file; bigger videos go to Drive by hand
+const CONTENT_SUBFOLDERS = { photo: 'Photos', video: 'Videos', graphic: 'Graphics', document: 'Documents' };
 const SOCIAL_CAPTION_LIMITS = { Instagram: 2200, Facebook: 63206, 'Google Business': 1500, LinkedIn: 3000, TikTok: 4000, Nextdoor: 10000 };
 const SOCIAL_WRITE_ROLES = ['owner', 'sales', 'viewonly'];   // Caitlin (view-only on the CRM) drafts the posts; everyone signed in can
 

@@ -204,17 +204,17 @@ function makeGlobals(ctx) {
       let n = 1;
       function folder(name) {
         const f = { name, folders: [], files: [], id: 'fld' + (n++) };
-        f.getId = () => f.id; f.getName = () => f.name;
+        f.getId = () => f.id; f.getName = () => f.name; f.getUrl = () => 'https://drive.google.com/drive/folders/' + f.id; f.setSharing = (a, p) => { f.sharing = [a, p]; return f; };
         f.getFoldersByName = (nm) => { const hits = f.folders.filter(x => x.name === nm); let i = 0; return { hasNext: () => i < hits.length, next: () => hits[i++] }; };
         f.createFolder = (nm) => { const c = folder(nm); f.folders.push(c); folders[c.id] = c; return c; };
         f.getFilesByType = (mime) => { const hits = f.files.filter(x => x.getMimeType() === mime); let i = 0; return { hasNext: () => i < hits.length, next: () => hits[i++] }; };
-        f.createFile = (blob) => { const id = 'file' + (n++); const file = { id, blob, getId: () => id, getUrl: () => 'https://drive.google.com/file/d/' + id, getName: () => blob.getName(), getMimeType: () => blob.getContentType(), getBlob: () => blob }; f.files.push(file); files[id] = file; return file; };
+        f.createFile = (blob) => { const id = 'file' + (n++); const file = { id, blob, getId: () => id, getUrl: () => 'https://drive.google.com/file/d/' + id, getName: () => blob.getName(), getMimeType: () => blob.getContentType(), getBlob: () => blob, setSharing(a, p) { file.sharing = [a, p]; if (ctx.driveNoSharing) throw new Error('sharing disabled'); return file; } }; f.files.push(file); files[id] = file; return file; };
         return f;
       }
       const files = {};
       const folders = {};
       const root = folder('root'); folders[root.id] = root;
-      return { getRootFolder: () => root, getFolderById: (id) => { if (!folders[id]) throw new Error('no folder ' + id); return folders[id]; }, getFileById: (id) => { if (!files[id]) throw new Error('no file ' + id); return files[id]; }, $root: root, $files: files };
+      return { Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK', DOMAIN: 'DOMAIN', PRIVATE: 'PRIVATE' }, Permission: { VIEW: 'VIEW', EDIT: 'EDIT' }, getRootFolder: () => root, getFolderById: (id) => { if (!folders[id]) throw new Error('no folder ' + id); return folders[id]; }, getFileById: (id) => { if (!files[id]) throw new Error('no file ' + id); return files[id]; }, $root: root, $files: files };
     })(),
     GmailApp: {
       sendEmail(to, subject, body, opts) { return g.GmailApp.createDraft(to, subject, body, opts).send(); },

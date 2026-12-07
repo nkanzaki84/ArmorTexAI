@@ -38,7 +38,7 @@ test('page-facing replies carry no Date objects', () => {
     getCampaign: app.getCampaign(p2.id), getCampaign1: app.getCampaign(id), campaignAudience: app.campaignAudience(p2.id), listCampaigns: app.listCampaigns(), campaignResults: app.campaignResults(id),
     getTodayWork: app.getTodayWork({ now: new Date('2026-12-04T15:00:00Z') }), buildTodayBatch: app.buildTodayBatch({ now: TUE }),
     listOffices: app.listOffices(), getOffice: app.getOffice(kw.id), getPartner: app.getPartner(pid), listPartners: app.listPartners({}),
-    getCalendar: app.getCalendar({ month: '2026-12', now: TUE }), listSocialPosts: app.listSocialPosts(), listContent: app.listContent(), listLists: app.listLists(),
+    getCalendar: app.getCalendar({ month: '2026-12', now: TUE }), listSocialPosts: app.listSocialPosts(), listContent: app.listContent(), contentFolderInfo: app.contentFolderInfo(), listLists: app.listLists(),
     getSettings: app.getSettings(), getCurrentUserSession: app.getCurrentUserSession(), previewSampleReport: app.previewSampleReport(pid),
   };
   Object.keys(checks).forEach(k => noDates(k, checks[k]));

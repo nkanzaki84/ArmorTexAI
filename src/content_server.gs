@@ -97,3 +97,77 @@ function markContentUsed(id) {
   _contentUsed_(id);
   return { ok: true };
 }
+
+
+// ============================================================
+// Uploads: files dropped on the library go to Drive, the item keeps the link
+// ============================================================
+
+/**
+ * The shared Drive folder. The owner creates it once (in their Drive, shared with the domain for editing);
+ * everyone else finds it by id. Files uploaded by Tanner or Caitlin are created inside it, so they sit
+ * in the same place whoever dropped them.
+ */
+function _contentFolder_(session) {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty(PROP_CONTENT_FOLDER_ID);
+  if (id) {
+    try { return DriveApp.getFolderById(id); } catch (err) { /* deleted or no access: fall through */ }
+  }
+  if (!session || session.role !== 'owner') throw new Error('The Drive folder for uploads is not set up yet. Ask Brian to open the Content library once; that creates it.');
+  const root = DriveApp.getRootFolder();
+  const it = root.getFoldersByName(CONTENT_FOLDER_NAME);
+  const folder = it.hasNext() ? it.next() : root.createFolder(CONTENT_FOLDER_NAME);
+  try { folder.setSharing(DriveApp.Access.DOMAIN, DriveApp.Permission.EDIT); } catch (err) { /* Workspace may forbid domain sharing; files still work for the owner */ }
+  props.setProperty(PROP_CONTENT_FOLDER_ID, folder.getId());
+  return folder;
+}
+
+function _contentSubfolder_(folder, kind) {
+  const name = CONTENT_SUBFOLDERS[kind] || 'Other';
+  const it = folder.getFoldersByName(name);
+  return it.hasNext() ? it.next() : folder.createFolder(name);
+}
+
+/** Where uploads go, for the page header. Any role; the owner's visit creates the folder. */
+function contentFolderInfo() {
+  const session = _requireRole_(ROLES.map(function (r) { return r.key; }));
+  try {
+    const f = _contentFolder_(session);
+    return { ready: true, name: f.getName(), url: f.getUrl(), maxMb: CONTENT_MAX_UPLOAD_MB };
+  } catch (err) {
+    return { ready: false, name: CONTENT_FOLDER_NAME, url: '', maxMb: CONTENT_MAX_UPLOAD_MB, problem: String(err.message || err) };
+  }
+}
+
+function _contentKindForMime_(mime, name) {
+  const m = String(mime || '').toLowerCase(), n = String(name || '').toLowerCase();
+  if (/^image\//.test(m)) return 'photo';
+  if (/^video\//.test(m)) return 'video';
+  if (/\.(ai|psd|sketch|fig)$/.test(n)) return 'graphic';
+  return 'document';
+}
+
+/**
+ * Store a dropped file in the library folder and hand back the link to put on the item.
+ * @param {{name:string, mime:string, data:string}} file  data = base64 (no data: prefix)
+ * @return {{id:string, name:string, mime:string, link:string, size:number, kind:string, shared:boolean}}
+ */
+function uploadContentFile(file) {
+  const session = _requireRole_(SOCIAL_WRITE_ROLES);
+  file = file || {};
+  const name = String(file.name || '').trim();
+  if (!name) throw new Error('The file has no name.');
+  if (!file.data) throw new Error('The file is empty.');
+  const bytes = Utilities.base64Decode(String(file.data));
+  const size = bytes.length;
+  if (size > CONTENT_MAX_UPLOAD_MB * 1024 * 1024) throw new Error('That file is over ' + CONTENT_MAX_UPLOAD_MB + ' MB. Upload it to Drive yourself and paste the link instead.');
+  const mime = String(file.mime || '').trim() || 'application/octet-stream';
+  const kind = _contentKindForMime_(mime, name);
+  const folder = _contentSubfolder_(_contentFolder_(session), kind);
+  const drive = folder.createFile(Utilities.newBlob(bytes, mime, name));
+  let shared = false;
+  // A link that goes into an email must open for a realtor outside the domain.
+  try { drive.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); shared = true; } catch (err) { shared = false; }
+  return { id: drive.getId(), name: drive.getName(), mime: mime, link: drive.getUrl(), size: size, kind: kind, shared: shared };
+}

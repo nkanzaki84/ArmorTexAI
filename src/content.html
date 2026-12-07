@@ -1,6 +1,6 @@
 <!-- Content library: reusable pieces for posts and emails. Files live in Drive/Canva; this holds links, text and tags. -->
 <div class="title-row" style="position:static">
-  <h1>Content</h1><span class="sub">the library · photos, videos, captions, documents, testimonials</span>
+  <h1>Content</h1><span class="sub">the library · photos, videos, captions, documents, testimonials</span><span class="sub" id="folderNote" style="margin-left:12px"></span>
   <div class="spacer"></div>
   <button class="btn primary" id="newItemBtn" style="display:none">+ Add to library</button>
 </div>
@@ -22,7 +22,12 @@
         <div class="f"><label>Title <span class="req">*</span></label><input name="title" required placeholder="e.g. Judson Rd before/after"></div>
         <div class="f"><label>Kind</label><select name="kind" id="itemKind"></select></div>
       </div>
-      <div class="f"><label>Link</label><input name="link" placeholder="Drive, Canva, YouTube, a web page…"><span class="hint">Where the file lives. Upload photos and videos to Drive (or design in Canva) and paste the link.</span></div>
+      <div class="f" id="dropWrap"><label>File</label>
+        <div class="dropzone" id="dropZone" tabindex="0"><span id="dropText">Drop a photo, video or document here, or click to choose</span><input type="file" id="dropInput" hidden></div>
+        <span class="hint" id="dropHint">Goes to Drive → <b>ArmorTex Content Library</b> (by kind) and the link lands below. Up to 25 MB; bigger videos: upload to Drive yourself and paste the link.</span>
+        <div id="dropDone" class="ok-box" style="display:none;margin-top:6px"></div>
+      </div>
+      <div class="f"><label>Link</label><input name="link" placeholder="Drive, Canva, YouTube, a web page…"><span class="hint">Where the file lives. Dropping a file above fills this in; a Canva design, a YouTube video or a web page is pasted.</span></div>
       <div class="f"><label>Text</label><textarea name="text" style="min-height:120px" placeholder="A caption, an email paragraph, a testimonial in their words, a description of the photo…"></textarea></div>
       <div class="f"><label>Tags</label><div id="itemTags"></div><span class="hint">Type one and press Enter: hail, before-after, testimonial, tyler, winter…</span></div>
       <div class="f"><label>Notes</label><input name="notes" placeholder="who took it, when, permission to use, anything to remember"></div>
@@ -86,10 +91,54 @@
       f.title.value = item ? item.title : ''; f.kind.value = item ? item.kind : (filter.kind || 'photo'); f.link.value = item ? item.link : ''; f.text.value = item ? item.text : ''; f.notes.value = item ? item.notes : '';
       tagsEd = tagEditor($('itemTags'), item ? item.tags : (filter.tag ? [filter.tag] : []));
       $('itemDelete').style.display = item && isAdmin ? '' : 'none';
+      $('dropWrap').style.display = canAdd ? '' : 'none';
+      $('dropDone').style.display = 'none'; $('dropText').textContent = item && item.link ? 'Drop a new file here to replace the link' : 'Drop a photo, video or document here, or click to choose';
       $('itemModal').classList.add('show');
       f.title.focus();
     }
     on($('newItemBtn'), 'click', function () { openModal(null); });
+
+    // Drag-and-drop upload: the browser reads the file, the server puts it in the shared Drive folder.
+    var folderInfo = null;
+    api('contentFolderInfo').then(function (i) {
+      folderInfo = i;
+      $('folderNote').innerHTML = i.ready ? 'files go to <a href="' + esc(i.url) + '" target="_blank" rel="noopener">' + esc(i.name) + '</a> on Drive' : '<span style="color:#b45309">' + esc(i.problem || 'upload folder not ready') + '</span>';
+    }).catch(function () {});
+    function fmtSize(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+    function uploadFile(file) {
+      if (!file) return;
+      if (folderInfo && !folderInfo.ready) { toast(folderInfo.problem, 'error'); return; }
+      var maxMb = (folderInfo && folderInfo.maxMb) || 25;
+      if (file.size > maxMb * 1024 * 1024) { toast('That file is over ' + maxMb + ' MB. Upload it to Drive yourself and paste the link.', 'error'); return; }
+      var zone = $('dropZone'); zone.classList.add('busy'); $('dropText').textContent = 'Uploading ' + file.name + ' (' + fmtSize(file.size) + ')…';
+      var reader = new FileReader();
+      reader.onerror = function () { zone.classList.remove('busy'); $('dropText').textContent = 'Could not read that file. Try again.'; };
+      reader.onload = function () {
+        var data = String(reader.result).split(',')[1] || '';
+        api('uploadContentFile', { name: file.name, mime: file.type, data: data }).then(function (r) {
+          var f = $('itemForm');
+          f.link.value = r.link;
+          if (!f.title.value.trim()) f.title.value = file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
+          if (!editing) f.kind.value = r.kind;
+          $('dropDone').style.display = ''; $('dropDone').innerHTML = '✓ ' + esc(r.name) + ' (' + fmtSize(r.size) + ') is on Drive · <a href="' + esc(r.link) + '" target="_blank" rel="noopener">Open</a>' + (r.shared ? '' : ' · <span style="color:#b45309">could not make it viewable by link; share it on Drive before emailing it</span>');
+          $('dropText').textContent = 'Drop another file to replace it';
+          toast('Uploaded. Give it a title and Save.', 'success');
+        }).catch(function (e) { fail(e); $('dropText').textContent = 'Drop a photo, video or document here, or click to choose'; }).finally(function () { zone.classList.remove('busy'); });
+      };
+      reader.readAsDataURL(file);
+    }
+    (function () {
+      var zone = $('dropZone'), input = $('dropInput');
+      on(zone, 'click', function () { input.click(); });
+      on(zone, 'keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } });
+      on(input, 'change', function () { uploadFile(input.files[0]); input.value = ''; });
+      ['dragenter', 'dragover'].forEach(function (ev) { on(zone, ev, function (e) { e.preventDefault(); zone.classList.add('over'); }); });
+      ['dragleave', 'drop'].forEach(function (ev) { on(zone, ev, function (e) { e.preventDefault(); zone.classList.remove('over'); }); });
+      on(zone, 'drop', function (e) { var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; uploadFile(f); });
+      // dropping anywhere on the open modal also counts
+      on($('itemModal'), 'dragover', function (e) { e.preventDefault(); });
+      on($('itemModal'), 'drop', function (e) { if (e.target.closest('#dropZone')) return; e.preventDefault(); var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; uploadFile(f); });
+    })();
     on($('itemCancel'), 'click', function () { $('itemModal').classList.remove('show'); });
     on($('itemForm'), 'submit', function (e) {
       e.preventDefault();
