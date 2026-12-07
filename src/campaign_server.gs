@@ -417,7 +417,7 @@ function sendTestEmail(campaignId, letter, partnerId) {
   const settings = _settings_();
   const senderName = _repName_();
   const subject = '[TEST] ' + pv.subject;
-  const msg = GmailApp.createDraft(to, subject, pv.body, senderName ? { name: senderName } : {}).send();
+  const msg = GmailApp.createDraft(to, subject, _plainWithLinks_(pv.body), _mailOptions_(senderName, pv.body)).send();
   let followUpSent = false;
   if (String(pv.followUp || '').trim()) {
     const threadId = msg.getThread().getId();

@@ -41,6 +41,28 @@ function _unknownPlaceholders_(text) {
   return out;
 }
 
+// ---------- Links in an email: written as [words](https://…) in the editor, sent as a real hyperlink ----------
+const LINK_MARKUP_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g;
+const BARE_URL_RE = /(^|[\s(])((?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,;:!?'"])/g;
+function _hasLinks_(text) { text = String(text || ''); return LINK_MARKUP_RE.test(text) || /https?:\/\/|www\./i.test(text); }
+/** What a plain-text reader sees: "words (https://…)" instead of the brackets. */
+function _plainWithLinks_(text) { return String(text || '').replace(LINK_MARKUP_RE, '$1 ($2)'); }
+function _escHtml_(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+/** The same text as simple HTML: escaped, [words](url) and bare addresses as <a>, line breaks kept. Looks like a plain email. */
+function _htmlWithLinks_(text) {
+  const holes = [];
+  let s = String(text || '').replace(LINK_MARKUP_RE, function (m, words, url) { holes.push('<a href="' + _escHtml_(url) + '">' + _escHtml_(words) + '</a>'); return '\u0000' + (holes.length - 1) + '\u0000'; });
+  s = _escHtml_(s).replace(BARE_URL_RE, function (m, lead, url) { const href = /^www\./i.test(url) ? 'http://' + url : url; return lead + '<a href="' + href + '">' + url + '</a>'; });
+  s = s.replace(/\u0000(\d+)\u0000/g, function (m, i) { return holes[Number(i)]; });
+  return '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#111">' + s.replace(/\r?\n/g, '<br>') + '</div>';
+}
+/** GmailApp options for a send: the display name, plus an HTML twin of the body when it carries a link. */
+function _mailOptions_(senderName, body) {
+  const o = senderName ? { name: senderName } : {};
+  if (_hasLinks_(body)) o.htmlBody = _htmlWithLinks_(body);
+  return o;
+}
+
 function _senderEmail_() {
   // The web app executes as the signed-in user, so their own mailbox sends and is read.
   // Inside a trigger getActiveUser can be blank; the effective user is whoever installed that trigger.
@@ -113,7 +135,7 @@ function sendTodayBatch(opts) {
       const first = _readTab_(TAB.EMAILS).filter(function (x) { return String(x['Partner ID']) === String(p['ID']) && x['Step'] === 'first' && x['Gmail Thread ID']; })[0];
       if (!v || !first) { report.errors.push(p['Name'] + ': no first email thread to follow up in'); emailUpdates.push({ rowIndex: e._row, row: { 'Status': 'cancelled' } }); return; }
       try {
-        const body = _fill_(v['Follow Up Body'], p, senderName) + '\n\n' + _fill_(settings[SETTING.SENDER_SIGNATURE], p, senderName) + '\n' + settings[SETTING.BUSINESS_ADDRESS] + '\n' + settings[SETTING.OPT_OUT_LINE];
+        const body = _fill_(v['Follow Up Body'], p, senderName) + '\n\n' + _fill_(settings[SETTING.SENDER_SIGNATURE], p, senderName) + '\n' + settings[SETTING.BUSINESS_ADDRESS] + '\n' + settings[SETTING.OPT_OUT_LINE];   // [words](url) becomes a hyperlink in _sendInThread_
         const sentMsg = _sendInThread_(first['Gmail Thread ID'], first['Gmail Message ID'], p['Email'], 'Re: ' + String(first['Subject'] || v['Subject']), body);
         emailUpdates.push({ rowIndex: e._row, row: { 'Sent At': new Date(now.getTime()), 'Gmail Thread ID': sentMsg.threadId, 'Gmail Message ID': sentMsg.id, 'Status': 'sent', 'Subject': 'Re: ' + String(first['Subject'] || v['Subject']), 'Sent By': me.email } });
         partnerUpdates.push({ rowIndex: p._row, row: { 'Last Contact': new Date(now.getTime()) } });
@@ -168,7 +190,7 @@ function sendTodayBatch(opts) {
       const subject = _fill_(v['Subject'], p, senderName);
       const body = _fill_(v['Body'], p, senderName);
       try {
-        const msg = GmailApp.createDraft(to, subject, body, senderName ? { name: senderName } : {}).send();
+        const msg = GmailApp.createDraft(to, subject, _plainWithLinks_(body), _mailOptions_(senderName, body)).send();
         const sentAt = new Date(now.getTime());
         newEmails.push({
           'ID': ids[idIdx++], 'Partner ID': p['ID'], 'Version': String(p.step), 'Step': 'step ' + p.step,
@@ -223,12 +245,23 @@ function _sendInThread_(threadId, firstMessageId, to, subject, body, attachments
   ];
   if (rfcId) { lines.push('In-Reply-To: ' + rfcId); lines.push('References: ' + rfcId); }
   let raw;
+  const withLinks = _hasLinks_(body);
+  // The text of the message: plain only, or plain + an HTML twin (multipart/alternative) when it carries a link.
+  const textParts = function () {
+    if (!withLinks) return { headers: ['Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit'], body: body };
+    const alt = 'alt_' + Utilities.getUuid().replace(/-/g, '');
+    return {
+      headers: ['Content-Type: multipart/alternative; boundary="' + alt + '"'],
+      body: ['--' + alt, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit', '', _plainWithLinks_(body),
+             '--' + alt, 'Content-Type: text/html; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit', '', _htmlWithLinks_(body), '--' + alt + '--'].join('\r\n'),
+    };
+  }();
   if (attachments && attachments.length) {
-    // multipart: the plain-text note first, then each file base64-encoded
+    // multipart/mixed: the note first, then each file base64-encoded
     const boundary = 'atx_' + Utilities.getUuid().replace(/-/g, '');
     lines.push('MIME-Version: 1.0');
     lines.push('Content-Type: multipart/mixed; boundary="' + boundary + '"');
-    const parts = ['--' + boundary, 'Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit', '', body];
+    const parts = ['--' + boundary].concat(textParts.headers, ['', textParts.body]);
     attachments.forEach(function (blob) {
       const name = String(blob.getName() || 'attachment').replace(/["\r\n]/g, '');
       parts.push('--' + boundary, 'Content-Type: ' + blob.getContentType() + '; name="' + name + '"', 'Content-Transfer-Encoding: base64', 'Content-Disposition: attachment; filename="' + name + '"', '', Utilities.base64Encode(blob.getBytes()));
@@ -236,8 +269,9 @@ function _sendInThread_(threadId, firstMessageId, to, subject, body, attachments
     parts.push('--' + boundary + '--');
     raw = lines.join('\r\n') + '\r\n\r\n' + parts.join('\r\n');
   } else {
-    lines.push('Content-Type: text/plain; charset="UTF-8"', 'Content-Transfer-Encoding: 8bit');
-    raw = lines.join('\r\n') + '\r\n\r\n' + body;
+    if (withLinks) lines.push('MIME-Version: 1.0');
+    textParts.headers.forEach(function (h) { lines.push(h); });
+    raw = lines.join('\r\n') + '\r\n\r\n' + textParts.body;
   }
   const res = Gmail.Users.Messages.send({ raw: Utilities.base64EncodeWebSafe(raw), threadId: threadId }, 'me');
   return { id: res.id, threadId: res.threadId || threadId };

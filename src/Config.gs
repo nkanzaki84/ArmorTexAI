@@ -9,7 +9,7 @@
  */
 
 // ===== App version (bump on every /exec deploy; shows in the footer) =====
-const APP_VERSION    = '0.20.0';
+const APP_VERSION    = '0.20.1';
 const APP_BUILD_DATE = '2026-12-07';
 
 // ===== Script Property keys =====

@@ -181,7 +181,7 @@
               box.style.display = '';
               box.innerHTML = '<div class="sub" style="margin-bottom:6px">As <b>' + esc(pv.as.name) + '</b>' + (pv.as.company ? ' · ' + esc(pv.as.company) : '') + '. This is the saved wording; save first if you just edited it.</div>' +
                 (pv.problems.length ? '<div class="problem">' + pv.problems.map(esc).join('<br>') + '</div>' : '') +
-                '<div class="card" style="margin:0;max-width:720px"><div class="bd" style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45"><div style="font-weight:700;margin-bottom:10px">' + esc(pv.subject) + '</div><div style="white-space:pre-wrap">' + esc(pv.body) + '</div>' + (pv.followUp ? '<hr style="border:0;border-top:1px dashed var(--line);margin:14px 0"><div class="sub" style="margin-bottom:6px">Follow-up, same thread:</div><div style="white-space:pre-wrap">' + esc(pv.followUp) + '</div>' : '') + '</div></div>';
+                '<div class="card" style="margin:0;max-width:720px"><div class="bd" style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45"><div style="font-weight:700;margin-bottom:10px">' + esc(pv.subject) + '</div><div style="white-space:pre-wrap">' + linkedHtml(pv.body) + '</div>' + (pv.followUp ? '<hr style="border:0;border-top:1px dashed var(--line);margin:14px 0"><div class="sub" style="margin-bottom:6px">Follow-up, same thread:</div><div style="white-space:pre-wrap">' + linkedHtml(pv.followUp) + '</div>' : '') + '</div></div>';
             }).catch(fail).finally(function () { busy(b, false, '👁 Preview'); });
           });
         });
@@ -202,7 +202,7 @@
       return '<div class="row insertBar" data-field="' + esc(field) + '" style="flex-wrap:wrap;gap:6px;margin:0 0 6px"><span class="sub">Insert</span>' +
         INSERT_WORDS.map(function (w) { return '<button type="button" class="chip" data-insert="' + esc(w[0]) + '" title="' + esc(w[1]) + '">' + esc(w[0]) + '</button>'; }).join('') +
         (withFooter ? '<button type="button" class="chip" data-insert-footer="1" title="The business address and opt-out line from Settings → Sending. Every email must carry both, word for word.">📍 Address + opt-out line</button>' : '') +
-        (withLinks ? '<button type="button" class="chip" data-insert-link="1" title="A document or link from the Content library, pasted as its title and address.">🔗 Link from library</button>'
+        (withLinks ? '<button type="button" class="chip" data-insert-link="1" title="A document or link from the Content library. Written as [words](address) and sent as a clickable link on the words.">🔗 Link from library</button>'
                    : '<span class="sub" title="Cold first emails go out as plain text with no link: it keeps them out of spam and reads like a person wrote it. Links are fine in the follow-up and in series steps.">no links in a first email</span>') + '</div>';
     }
     var libraryCache = null;
@@ -212,7 +212,7 @@
         if (!pool.length) { toast('Nothing with a link in the Content library yet. Add the document there first.', 'error'); return; }
         var pick = prompt('Pick one (type the number):\n\n' + pool.map(function (i, n) { return (n + 1) + '. ' + i.title + ' (' + i.kind + ')' + (i.tags && i.tags.length ? '  [' + i.tags.join(', ') + ']' : ''); }).join('\n'), '1');
         var it = pool[parseInt(pick, 10) - 1]; if (!it) return;
-        insertAtCursor(ta, it.title + ': ' + it.link);
+        insertAtCursor(ta, '[' + it.title + '](' + it.link + ')');   // sent as a real hyperlink on the title
         api('markContentUsed', it.id).catch(function () {});
       };
       if (libraryCache) go2(libraryCache); else api('listContent').then(function (items) { libraryCache = items; go2(items); }).catch(fail);
@@ -237,6 +237,14 @@
       var bar = b.closest('.insertBar'), ta = bar && bar.parentElement.querySelector('textarea'); if (!ta || ta.readOnly) return;
       if (b.dataset.insertFooter) insertFooter(ta); else if (b.dataset.insertLink) insertLibraryLink(ta); else insertAtCursor(ta, b.dataset.insert);
     });
+
+    // Preview rendering: [words](url) and bare addresses show as links, as the recipient will see them.
+    function linkedHtml(text) {
+      var holes = [];
+      var s = String(text || '').replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, function (m, w, u) { holes.push('<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(w) + '</a>'); return '\u0000' + (holes.length - 1) + '\u0000'; });
+      s = esc(s).replace(/(^|[\s(])((?:https?:\/\/|www\.)[^\s<>()]+[^\s<>().,;:!?'"])/g, function (m, lead, u) { return lead + '<a href="' + (/^www\./i.test(u) ? 'http://' + u : u) + '" target="_blank" rel="noopener">' + u + '</a>'; });
+      return s.replace(/\u0000(\d+)\u0000/g, function (m, i) { return holes[Number(i)]; });
+    }
 
     function wireWordingForms() {
       $('tab-copy').querySelectorAll('[data-remove-wording]').forEach(function (b) {

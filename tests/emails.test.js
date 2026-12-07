@@ -264,3 +264,25 @@ test('the reply check is per mailbox: Tanner installs his own, it reads only thr
   assert.equal(app.getTriggerStatus().needed, false, 'view-only never sends, so needs no check');
   assert.throws(() => app.installTriggers(), /cannot do that/);
 });
+
+test('links: [words](url) in a follow-up or series step goes out as a real hyperlink, with a plain-text twin', () => {
+  const app = ready(1);
+  app.saveVersion('A', { subject: 'A', body: BODY, followUpBody: 'Still here. Our [sample roof report](https://drive.google.com/file/d/abc/view) shows what you get. Also see www.armortexroofs.com for photos.' });
+  assert.equal(app.sendTodayBatch({ now: TUE }).sent, 1);
+  const due = new Date('2026-12-08T15:00:00Z');
+  assert.equal(app.sendTodayBatch({ now: due }).followUps, 1);
+  const t = Object.values(app.GmailApp.$threads)[0];
+  const raw = t.messages[1].raw;
+  assert.match(raw, /multipart\/alternative/);
+  assert.match(raw, /Content-Type: text\/plain[\s\S]*sample roof report \(https:\/\/drive\.google\.com\/file\/d\/abc\/view\)/, 'plain twin spells the address out');
+  assert.match(raw, /Content-Type: text\/html[\s\S]*<a href="https:\/\/drive\.google\.com\/file\/d\/abc\/view">sample roof report<\/a>/, 'HTML twin links the words');
+  assert.match(raw, /<a href="http:\/\/www\.armortexroofs\.com">www\.armortexroofs\.com<\/a>/, 'a bare address is clickable too');
+  assert.match(raw, /<br>/);
+  assert.ok(raw.indexOf('In-Reply-To:') !== -1, 'still in the same thread');
+  // the first email, which may carry no link, is untouched
+  assert.equal(app.GmailApp.$sent[0].opts.htmlBody, undefined);
+  // helpers
+  assert.equal(app._plainWithLinks_('see [this](https://x.y/z) now'), 'see this (https://x.y/z) now');
+  assert.match(app._htmlWithLinks_('a < b & [c](https://x.y/?q=1&r=2)'), /a &lt; b &amp; <a href="https:\/\/x\.y\/\?q=1&amp;r=2">c<\/a>/);
+  assert.equal(app._hasLinks_('no link here'), false);
+});

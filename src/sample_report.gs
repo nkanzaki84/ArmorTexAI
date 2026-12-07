@@ -116,9 +116,9 @@ function sendSampleReport(partnerId, payload, now) {
     sent = _sendInThread_(thread['Gmail Thread ID'], thread['Gmail Message ID'], to, subject, body, [blob]);
   } else {
     subject = String(payload.subject || _sampleMerge_(settings[SETTING.SAMPLE_REPORT_SUBJECT], p, rep)).trim();
-    const opts = { attachments: [blob] };
-    if (senderName) opts.name = senderName;
-    const msg = GmailApp.sendEmail(to, subject, body, opts);
+    const opts = _mailOptions_(senderName, body);
+    opts.attachments = [blob];
+    const msg = GmailApp.sendEmail(to, subject, _plainWithLinks_(body), opts);
     sent = { id: msg.getId(), threadId: msg.getThread().getId() };
   }
   _appendRows_(TAB.EMAILS, [{
