@@ -165,7 +165,7 @@ test('schedule plan draws the days out; results list everyone with sent, follow-
   app.saveVersion('B', { subject: 'B', body: BODY, followUpBody: 'Still?' }, id);
   app.dealLetters(id, { rng: seeded(2) });
   app.saveCampaign(id, { status: 'running' });
-  const c = app.getCampaign(id);
+  const c = app.getCampaign(id, { now: '2026-11-30T15:00:00Z' });
   assert.equal(c.plan.firstsLeft, 29);
   assert.deepEqual(c.plan.days.slice(0, 3).map(d => [d.date, d.firsts, d.followUps]), [['2026-12-01', 10, 0], ['2026-12-02', 10, 0], ['2026-12-03', 9, 0]]);
   assert.ok(c.plan.days.some(d => d.followUps > 0), 'follow-ups appear 4 business days later');

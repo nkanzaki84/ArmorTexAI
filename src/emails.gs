@@ -25,12 +25,13 @@ const PLACEHOLDER_ALIASES = {
   name: 'name', 'full name': 'name', fullname: 'name',
   company: 'company', brokerage: 'company', office: 'company', firm: 'company', agency: 'company',
   area: 'area', city: 'area', town: 'area', market: 'area',
+  rep: 'rep', me: 'rep', sender: 'rep', 'my name': 'rep', 'your name': 'rep',
 };
 function _placeholderKey_(raw) { return PLACEHOLDER_ALIASES[String(raw || '').trim().toLowerCase().replace(/\s+/g, ' ')] || ''; }
-function _fill_(text, partner) {
+function _fill_(text, partner, rep) {
   const name = String(partner['Name'] || '').trim();
   const first = name.split(/\s+/)[0] || 'there';
-  const values = { first: first, name: name, company: String(partner['Company'] || ''), area: String(partner['Area'] || '') };
+  const values = { first: first, name: name, company: String(partner['Company'] || ''), area: String(partner['Area'] || ''), rep: String(rep || _repName_() || '') };
   return String(text || '').replace(/\{\{\s*([^{}]+?)\s*\}\}/g, function (m, raw) { const k = _placeholderKey_(raw); return k ? values[k] : m; });
 }
 /** The {{…}} words in a text the app does not know. */
@@ -41,8 +42,22 @@ function _unknownPlaceholders_(text) {
 }
 
 function _senderEmail_() {
-  // Inside a trigger getActiveUser can be blank; the effective user is the deployer.
+  // The web app executes as the signed-in user, so their own mailbox sends and is read.
+  // Inside a trigger getActiveUser can be blank; the effective user is whoever installed that trigger.
   try { return _normEmail_(Session.getEffectiveUser().getEmail()) || _userEmail_(); } catch (err) { return _userEmail_(); }
+}
+/** The sending person's display name: the sender_name setting for the owner, else their Users-tab name. */
+function _repName_() {
+  const s = _settings_();
+  const email = _senderEmail_();
+  if (!email || email === _normEmail_(OWNER_EMAIL)) return String(s[SETTING.SENDER_NAME] || '').trim() || 'Brian';
+  const u = _resolveUser_(email);
+  return (u && !u.denied && u.name) || String(s[SETTING.SENDER_NAME] || '').trim();
+}
+/** Whether an Emails row's thread lives in the signed-in mailbox (blank Sent By = the owner's, from before per-user sending). */
+function _threadIsMine_(e, me) {
+  const by = _normEmail_(e['Sent By']) || _normEmail_(OWNER_EMAIL);
+  return by === me;
 }
 
 // ============================================================
@@ -86,7 +101,7 @@ function sendTodayBatch(opts) {
     const emailUpdates = [];
     const partnerUpdates = [];
     const touchedVersions = {};
-    const senderName = String(settings[SETTING.SENDER_NAME] || '').trim();
+    const senderName = _repName_();
 
     // 1. Due follow-ups (already queued rows), replying in the same thread.
     batch.followUps.forEach(function (e) {
@@ -98,7 +113,7 @@ function sendTodayBatch(opts) {
       const first = _readTab_(TAB.EMAILS).filter(function (x) { return String(x['Partner ID']) === String(p['ID']) && x['Step'] === 'first' && x['Gmail Thread ID']; })[0];
       if (!v || !first) { report.errors.push(p['Name'] + ': no first email thread to follow up in'); emailUpdates.push({ rowIndex: e._row, row: { 'Status': 'cancelled' } }); return; }
       try {
-        const body = _fill_(v['Follow Up Body'], p) + '\n\n' + _fill_(settings[SETTING.SENDER_SIGNATURE], p) + '\n' + settings[SETTING.BUSINESS_ADDRESS] + '\n' + settings[SETTING.OPT_OUT_LINE];
+        const body = _fill_(v['Follow Up Body'], p, senderName) + '\n\n' + _fill_(settings[SETTING.SENDER_SIGNATURE], p, senderName) + '\n' + settings[SETTING.BUSINESS_ADDRESS] + '\n' + settings[SETTING.OPT_OUT_LINE];
         const sentMsg = _sendInThread_(first['Gmail Thread ID'], first['Gmail Message ID'], p['Email'], 'Re: ' + String(first['Subject'] || v['Subject']), body);
         emailUpdates.push({ rowIndex: e._row, row: { 'Sent At': new Date(now.getTime()), 'Gmail Thread ID': sentMsg.threadId, 'Gmail Message ID': sentMsg.id, 'Status': 'sent', 'Subject': 'Re: ' + String(first['Subject'] || v['Subject']), 'Sent By': me.email } });
         partnerUpdates.push({ rowIndex: p._row, row: { 'Last Contact': new Date(now.getTime()) } });
@@ -117,8 +132,8 @@ function sendTodayBatch(opts) {
       const cid = String(p.campaignId || _partnerCampaignIds_(p)[0] || '');
       const v = versions[cid + '|' + String(p['Version'])];
       if (!v) { report.errors.push(p['Name'] + ': version ' + p['Version'] + ' missing'); return; }
-      const subject = _fill_(v['Subject'], p);
-      const body = _fill_(v['Body'], p);
+      const subject = _fill_(v['Subject'], p, senderName);
+      const body = _fill_(v['Body'], p, senderName);
       try {
         const msg = GmailApp.createDraft(to, subject, body, senderName ? { name: senderName } : {}).send();
         const threadId = msg.getThread().getId();
@@ -133,7 +148,7 @@ function sendTodayBatch(opts) {
           newEmails.push({
             'ID': ids[idIdx++], 'Partner ID': p['ID'], 'Version': p['Version'], 'Step': 'followup',
             'Scheduled For': _addBusinessDays_(sentAt, followDaysFor(cid)), 'Sent At': '', 'Gmail Thread ID': '', 'Gmail Message ID': '',
-            'Status': 'queued', 'Subject': '', 'Sent By': '', 'Campaign ID': cid,
+            'Status': 'queued', 'Subject': '', 'Sent By': me.email, 'Campaign ID': cid,   // the thread lives in this mailbox; only its owner's Send can reply in it
           });
         }
         partnerUpdates.push({ rowIndex: p._row, row: { 'Stage': 'Contacted', 'Last Contact': sentAt } });
@@ -150,8 +165,8 @@ function sendTodayBatch(opts) {
       if (quota <= 0) { report.skipped.quota++; return; }
       const v = p.stepRow || versions[String(p.campaignId) + '|' + String(p.step)];
       if (!v) { report.errors.push(p['Name'] + ': step ' + p.step + ' missing'); return; }
-      const subject = _fill_(v['Subject'], p);
-      const body = _fill_(v['Body'], p);
+      const subject = _fill_(v['Subject'], p, senderName);
+      const body = _fill_(v['Body'], p, senderName);
       try {
         const msg = GmailApp.createDraft(to, subject, body, senderName ? { name: senderName } : {}).send();
         const sentAt = new Date(now.getTime());
@@ -242,14 +257,14 @@ function _sendInThread_(threadId, firstMessageId, to, subject, body, attachments
  */
 function checkReplies() {
   const me = _senderEmail_();
-  const props = PropertiesService.getScriptProperties();
+  const props = PropertiesService.getUserProperties();   // one clock per mailbox: each person's trigger reads their own inbox
   const nowSec = Math.floor(Date.now() / 1000);
   const lastSec = parseInt(props.getProperty(PROP_LAST_REPLY_CHECK), 10) || (nowSec - REPLY_LOOKBACK_DAYS * 86400);
   const afterSec = Math.max(nowSec - REPLY_LOOKBACK_DAYS * 86400, lastSec - 2 * 86400); // overlap two days; dedupe handles repeats
 
   const emails = _readTab_(TAB.EMAILS);
   const byThread = {};
-  emails.forEach(function (e) { if (e['Gmail Thread ID']) (byThread[e['Gmail Thread ID']] = byThread[e['Gmail Thread ID']] || []).push(e); });
+  emails.forEach(function (e) { if (e['Gmail Thread ID'] && _threadIsMine_(e, me)) (byThread[e['Gmail Thread ID']] = byThread[e['Gmail Thread ID']] || []).push(e); });
   if (!Object.keys(byThread).length) { props.setProperty(PROP_LAST_REPLY_CHECK, String(nowSec)); return { checked: 0, replies: 0, bounces: 0, optOuts: 0, addresses: 0 }; }
 
   const seen = {};
@@ -356,24 +371,30 @@ function _stripQuoted_(text) {
 // Triggers
 // ============================================================
 
-/** Install (or re-install) the reply-check trigger. Run as the deploying account. */
+/**
+ * Install (or re-install) the signed-in person's reply-check trigger. Triggers belong to the
+ * Google account that creates them (getProjectTriggers lists only your own), and a time-driven
+ * trigger runs as its owner, so each sender installs one and it reads their own inbox.
+ */
 function installTriggers() {
-  _requireRole_(ADMIN_ROLES);
+  _requireRole_(WRITE_ROLES);
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'checkReplies') ScriptApp.deleteTrigger(t); });
   ScriptApp.newTrigger('checkReplies').timeBased().everyMinutes(REPLY_CHECK_MINUTES).create();
   return getTriggerStatus();
 }
 
+/** The signed-in person's own trigger and last check (both are per Google account). */
 function getTriggerStatus() {
-  _requireRole_(ROLES.map(function (r) { return r.key; }));
+  const session = _requireRole_(ROLES.map(function (r) { return r.key; }));
   const installed = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'checkReplies'; });
-  const last = parseInt(PropertiesService.getScriptProperties().getProperty(PROP_LAST_REPLY_CHECK), 10);
-  return { installed: installed, everyMinutes: REPLY_CHECK_MINUTES, lastCheck: last ? new Date(last * 1000).toISOString() : '' };
+  const last = parseInt(PropertiesService.getUserProperties().getProperty(PROP_LAST_REPLY_CHECK), 10);
+  const canSend = WRITE_ROLES.indexOf(session.role) !== -1;
+  return { installed: installed, everyMinutes: REPLY_CHECK_MINUTES, lastCheck: last ? new Date(last * 1000).toISOString() : '', mailbox: _senderEmail_(), canSend: canSend, needed: canSend && !installed };
 }
 
-/** Run the reply check by hand from the UI (owner), returns the report. */
+/** Run the reply check by hand from the UI (anyone who sends), returns the report. */
 function runReplyCheckNow() {
-  _requireRole_(ADMIN_ROLES);
+  _requireRole_(WRITE_ROLES);
   return checkReplies();
 }
 

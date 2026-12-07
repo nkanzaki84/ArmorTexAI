@@ -185,3 +185,82 @@ test('the ends-with-a-question rule looks past the signature, phone, address, op
   const noQ = long.replace('Would you like to see a sample?', 'Let me know if you want a sample.');
   assert.ok(app.validateVersion({ Channel: 'email', Subject: 'x', Body: noQ }).some(m => /asking for a reply/.test(m)));
 });
+
+test('send as the signed-in user: a sales rep sends their own and unassigned people from their mailbox, under their name', () => {
+  const app = ready(6);
+  app.saveUser({ email: 'tanner@armortexroofs.com', name: 'Tanner Fought', role: 'sales' });
+  app.saveSettings({ sender_signature: '{{rep}}\nArmorTex Roofs' });
+  const ps = app.$rows('Partners');
+  app.savePartner(ps[0].ID, { rep: 'brian@armortexroofs.com' });   // Brian's person
+  app.savePartner(ps[1].ID, { rep: 'tanner@armortexroofs.com' });  // Tanner's; the other four are unassigned
+  app.$as('tanner@armortexroofs.com');
+  const b = app.buildTodayBatch({ now: TUE });
+  assert.equal(b.firsts.length, 5, 'everyone but Brian\'s person');
+  assert.ok(!b.firsts.some(p => p.ID === ps[0].ID));
+  const r = app.sendTodayBatch({ now: TUE });
+  assert.equal(r.sent, 5);
+  const sent = app.GmailApp.$sent;
+  assert.equal(sent[0].opts.name, 'Tanner Fought');
+  const fu = app.$rows('Emails').filter(e => e.Step === 'first');
+  assert.ok(fu.every(e => e['Sent By'] === 'tanner@armortexroofs.com'));
+  // Brian sees the one left, and his own name
+  app.$as(OWNER);
+  const b2 = app.buildTodayBatch({ now: TUE });
+  deq(b2.firsts.map(p => p.ID), [ps[0].ID]);
+  assert.equal(app.sendTodayBatch({ now: TUE }).sent, 1);
+  assert.equal(app.GmailApp.$sent[5].opts.name, 'Brian Kanzaki');
+});
+
+test('follow-ups belong to the mailbox that sent the first email; the other person\'s Send leaves them alone', () => {
+  const app = ready(3);
+  app.saveUser({ email: 'tanner@armortexroofs.com', name: 'Tanner Fought', role: 'sales' });
+  const ps = app.$rows('Partners');
+  app.savePartner(ps[0].ID, { rep: 'tanner@armortexroofs.com' });
+  app.$as('tanner@armortexroofs.com');
+  assert.equal(app.sendTodayBatch({ now: TUE }).sent, 3);   // Tanner takes the unassigned two as well
+  const due = new Date('2026-12-08T15:00:00Z');                // Tue after the +4 business days
+  app.$as(OWNER);
+  const brian = app.buildTodayBatch({ now: due });
+  assert.equal(brian.followUps.length, 0, 'Brian\'s mailbox does not hold those threads');
+  app.$as('tanner@armortexroofs.com');
+  const tanner = app.buildTodayBatch({ now: due });
+  assert.equal(tanner.followUps.length, 3);
+  const r = app.sendTodayBatch({ now: due });
+  assert.equal(r.followUps, 3);
+  assert.ok(app.$rows('Emails').filter(e => e.Step === 'followup').every(e => e['Sent By'] === 'tanner@armortexroofs.com' && e.Status === 'sent'));
+});
+
+test('{{rep}} fills in with whoever presses Send; the signature follows', () => {
+  const app = ready(2);
+  app.saveUser({ email: 'tanner@armortexroofs.com', name: 'Tanner Fought', role: 'sales' });
+  app.saveVersion('A', { subject: 'A quick one from {{rep}}', body: BODY.replace('Brian Kanzaki', '{{rep}}'), followUpBody: 'Still here, {{first}}. {{rep}}' });
+  app.saveVersion('B', { subject: 'A quick one from {{rep}}', body: BODY.replace('Brian Kanzaki', '{{rep}}'), followUpBody: 'Still here, {{first}}. {{rep}}' });
+  app.saveVersion('C', { subject: 'A quick one from {{rep}}', body: BODY.replace('Brian Kanzaki', '{{rep}}'), followUpBody: 'Still here, {{first}}. {{rep}}' });
+  app.$as('tanner@armortexroofs.com');
+  assert.equal(app.sendTodayBatch({ now: TUE }).sent, 2);
+  app.GmailApp.$sent.forEach(m => { assert.equal(m.subject, 'A quick one from Tanner Fought'); assert.ok(m.body.indexOf('Tanner Fought') !== -1 && m.body.indexOf('{{') === -1); });
+  const pv = app.previewCampaignEmail(app.listCampaigns()[0].id, 'A', 'sample');
+  assert.equal(pv.subject, 'A quick one from Tanner Fought');
+});
+
+test('the reply check is per mailbox: Tanner installs his own, it reads only threads he sent, and status says who needs one', () => {
+  const app = ready(2);
+  app.saveUser({ email: 'tanner@armortexroofs.com', name: 'Tanner Fought', role: 'sales' });
+  app.saveUser({ email: 'caitlin@armortexroofs.com', name: 'Caitlin', role: 'viewonly' });
+  assert.equal(app.sendTodayBatch({ now: TUE }).sent, 2);   // Brian sent both
+  const t = app.$rows('Emails')[0];
+  app.GmailApp.$reply(t['Gmail Thread ID'], 'agent1@example.com', 'Sure, send it');
+  app.$as('tanner@armortexroofs.com');
+  const st = app.getTriggerStatus();
+  assert.equal(st.needed, true); assert.equal(st.mailbox, 'tanner@armortexroofs.com');
+  app.installTriggers();
+  assert.equal(app.getTriggerStatus().needed, false);
+  const r = app.runReplyCheckNow();
+  assert.equal(r.checked, 0, 'Brian\'s threads are not in Tanner\'s inbox');
+  assert.equal(r.replies, 0);
+  app.$as(OWNER);
+  assert.equal(app.checkReplies().replies, 1);
+  app.$as('caitlin@armortexroofs.com');
+  assert.equal(app.getTriggerStatus().needed, false, 'view-only never sends, so needs no check');
+  assert.throws(() => app.installTriggers(), /cannot do that/);
+});

@@ -32,9 +32,19 @@ git clone https://github.com/nkanzaki84/ArmorTexAI.git && cd ArmorTexAI && git c
 
 ## 2. One-time: the Apps Script project
 
-**Which account?** The app sends email as the account that deploys it, and
-the reply check reads that inbox. Decision (2026-11-19): **Brian's mailbox**,
-brian@armortexroofs.com, which is the account `clasp login` already uses.
+**Which account?** Since v0.19.0 (2026-12-07) the web app **executes as the
+signed-in person** (`appsscript.json`: `executeAs: USER_ACCESSING`, access
+`DOMAIN`). Each person's emails leave from their own mailbox, their replies
+land in their own inbox, and their own reply check reads it. The script
+project itself still belongs to Brian (brian@armortexroofs.com, the account
+`clasp login` uses). Before 2026-12-07 everything ran as Brian.
+
+Because of that, three things must be shared with every user who sends:
+the **Sheet** (edit access: the app writes to it as them), the **sample
+report PDF** on Drive (view), and the Users list on Settings → Team. Each
+person is asked to authorize the app once, the first time they open it
+(Sheets, Gmail, Drive, triggers). Tanner then presses **Install my reply
+check** on the yellow bar Today shows him.
 
 Already done on 2026-11-19: script id
 `1z2Eqy4wg5bS4yvP-XTJqySW0mApdymXBlsT7Ps2scgydlwjz4HJ8foqv`. On a new machine
@@ -85,8 +95,10 @@ URL from the deploy output for Tanner. Then on **Settings**:
 1. **Team**: add Tanner as `sales`, Caitlin as `viewonly`.
 2. **Sending**: business street address and opt-out line (sending is blocked
    until both exist), sender name, signature.
-3. **Reply check**: press *Install / repair trigger* once. It runs
-   `checkReplies` every 15 minutes as you.
+3. **My reply check**: press *Install my reply check* once. It runs
+   `checkReplies` every 15 minutes as you, reading your own inbox. Every
+   person who sends does the same from their own sign-in (Today shows a
+   yellow bar until they have).
 4. **Campaigns**: open the first campaign ("Realtor email test") → Copy tab,
    write letters A/B/C (saving checks the footer rules). Then Settings →
    **Test batch**: paste five of your own addresses → *Create test campaign*.
@@ -102,13 +114,18 @@ URL from the deploy output for Tanner. Then on **Settings**:
    turns amber with a DEV tag.
 7. **Quo phone system** (owner): in Quo, Workspace settings → API → *Generate
    API key*; paste it in the Quo card and press *Connect*. Tick the number(s)
-   to log, paste the **/exec** URL, *Register webhook*, then *Send a test
-   event*. The card shows whether the post reached the app and what Quo's
-   delivery log says. This needs the web app deployed with access **Anyone**
-   (`appsscript.json` already says `ANYONE_ANONYMOUS`; it takes effect at the
-   next `./deploy.sh`). Anonymous visitors only ever see the no-access page.
-   Change the key or the numbers, and re-register; *Forget key* removes the
-   webhook at Quo too.
+   to log, paste the **Quo webhook deployment's /exec** URL, *Register
+   webhook*, then *Send a test event*. The card shows whether the post
+   reached the app and what Quo's delivery log says.
+   The app's own URL cannot take Quo's posts any more (it runs as the
+   signed-in person and only for the domain), so the webhook has its own
+   deployment of the same script that executes as Brian with access Anyone:
+   run `./deploy.sh --hook "quo"` once (it swaps the manifest, pushes, creates
+   the deployment, saves its id to `.hook-deployment-id`, restores the
+   manifest and pushes again) and paste the URL it prints. Rerun `--hook`
+   only when `quo.gs` changes. Anonymous visitors to that URL only ever see
+   the no-access page; posts are token-gated. Change the key or the numbers,
+   and re-register; *Forget key* removes the webhook at Quo too.
 
 ## 4. Every change
 
@@ -152,9 +169,12 @@ to see it as Tanner. Data resets when you stop the server.
 
 ## 6. Triggers
 
-The reply check runs every 15 minutes from a time-driven trigger. Install it
-from Settings → Reply check (or run `installTriggers()` in the editor) as the
-deploying account. Sending itself has no trigger: a person presses Send.
+The reply check runs every 15 minutes from a time-driven trigger. Triggers
+belong to the Google account that creates them and run as that account, so
+**each person who sends installs their own**: Today's yellow bar (sales) or
+Settings → My reply check (owner). Each one reads only the threads that
+person sent (`Emails.Sent By`) and keeps its own last-check clock in user
+properties. Sending itself has no trigger: a person presses Send.
 
 Follow-ups are sent inside the original Gmail thread through the Gmail
 advanced service, which `src/appsscript.json` enables; the first `clasp push -f`
@@ -179,7 +199,7 @@ anything from the editor. Approve it.
 ```
 ArmorTexAI/
 ├── src/                  # pushed to Apps Script
-│   ├── appsscript.json   # manifest: tz, scopes, ANYONE_ANONYMOUS access (Quo posts), run as deployer
+│   ├── appsscript.json   # manifest: tz, scopes, DOMAIN access, executes as the signed-in user (deploy.sh --hook swaps it for the Quo webhook deployment)
 │   ├── Config.gs         # tabs, headers, enums, settings, roles
 │   ├── Code.gs           # doGet routing, include(), setup()
 │   ├── sheet.gs          # read/write helpers

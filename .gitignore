@@ -16,3 +16,6 @@ Thumbs.db
 
 # Claude Code session artifacts
 .claude/
+
+# the Quo webhook deployment id (see deploy.sh --hook)
+.hook-deployment-id

@@ -107,9 +107,14 @@ function _lockVersion_(letter, campaignId) {
  *           followUps:Object[], firsts:Object[], problems:string[], campaigns:Object[]}}
  */
 function buildTodayBatch(opts) {
-  _requireRole_(ROLES.map(function (r) { return r.key; }));
+  const session = _requireRole_(ROLES.map(function (r) { return r.key; }));
   opts = opts || {};
   const now = opts.now || new Date();
+  // The batch goes out of the signed-in mailbox: follow-ups only for threads that live there,
+  // and a sales user's firsts only to their own or unassigned people (the owner sends to everyone).
+  const me = _senderEmail_() || session.email;
+  const repScoped = session.role === 'sales';
+  const myPerson = function (p) { if (!repScoped) return true; const r = _normEmail_(p['Rep']); return !r || r === session.email; };
   const s = _settings_();
   const paused = _yes_(s[SETTING.PAUSE_SENDING]);
   const todayKey = _dateKey_(now);
@@ -157,6 +162,7 @@ function buildTodayBatch(opts) {
 
     const followUps = mine.filter(function (e) {
       if (e['Status'] !== 'queued' || e['Step'] !== 'followup') return false;
+      if (!_threadIsMine_(e, me)) return false;   // the first email left another mailbox; its owner's Send does this one
       if (e['Scheduled For'] && _dateKey_(new Date(e['Scheduled For'])) > todayKey) return false;
       const p = byId[e['Partner ID']];
       return p && !dnc[_normEmail_(p['Email'])] && !_yes_(p['Do Not Contact']);
@@ -168,7 +174,7 @@ function buildTodayBatch(opts) {
 
     const letters = _csvList_(c['Versions']);
     const candidates = partners.filter(function (p) {
-      if (!memberIds[p['ID']]) return false;
+      if (!memberIds[p['ID']] || !myPerson(p)) return false;
       if (String(p['Stage']) === 'Partner' || p['Partner Since'] || _yes_(p['Skip Email Test'])) return false;   // the book and hand-emailed people are never in the email test
       return String(p['Version'] || '').trim() && !emailed[p['ID']] && !_yes_(p['Do Not Contact']) && !dnc[_normEmail_(p['Email'])] && _normEmail_(p['Email']);
     });
@@ -379,11 +385,12 @@ function previewCampaignEmail(campaignId, letter, partnerId) {
   if (!v) throw new Error('No wording ' + (letter || 'A') + ' on this campaign.');
   const p = partnerId && partnerId !== 'sample' ? _byId_(TAB.PARTNERS, partnerId) : null;
   const who = p || TEST_SAMPLE_PARTNER;
+  const rep = _repName_();
   return {
     as: { id: String(who['ID']), name: String(who['Name'] || ''), company: String(who['Company'] || ''), area: String(who['Area'] || '') },
-    subject: _fill_(v['Subject'], who),
-    body: _fill_(v['Body'], who),
-    followUp: _fill_(v['Follow Up Body'], who),
+    subject: _fill_(v['Subject'], who, rep),
+    body: _fill_(v['Body'], who, rep),
+    followUp: _fill_(v['Follow Up Body'], who, rep),
     problems: validateVersion(v),
     unknown: _unknownPlaceholders_(String(v['Subject']) + '\n' + String(v['Body']) + '\n' + String(v['Follow Up Body'] || '')),
   };
@@ -408,7 +415,7 @@ function sendTestEmail(campaignId, letter, partnerId) {
   const to = _senderEmail_() || me.email;
   if (!to) throw new Error('No mailbox to send the test to.');
   const settings = _settings_();
-  const senderName = String(settings[SETTING.SENDER_NAME] || '').trim();
+  const senderName = _repName_();
   const subject = '[TEST] ' + pv.subject;
   const msg = GmailApp.createDraft(to, subject, pv.body, senderName ? { name: senderName } : {}).send();
   let followUpSent = false;

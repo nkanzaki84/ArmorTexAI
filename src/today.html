@@ -2,6 +2,13 @@
 
 <div class="stats" id="todayStats"></div>
 
+<div class="card" id="trigBar" style="display:none;border-color:#fcd34d;background:#fffbeb">
+  <div class="bd row" style="align-items:center;gap:12px">
+    <div style="flex:1;min-width:0"><b>Your reply check is not running.</b> <span class="sub">Emails you send leave from your own mailbox, so the app needs permission to look in it for replies every 15 minutes. One click, once.</span></div>
+    <button class="btn navy" id="trigInstall">Install my reply check</button>
+  </div>
+</div>
+
 <div class="card" id="visitCard" style="display:none">
   <div class="hd"><h2>Visits</h2><span class="sub">offices due a stop-by · most agents first</span></div>
   <ul class="list" id="visitList"></ul>
@@ -95,7 +102,7 @@
       $('batchFoot').textContent = all.length + ' queued · ' + b.sentToday + ' sent today · room for ' + b.room;
       var canSend = canWrite && all.length && !b.problems.length;
       $('sendBtn').disabled = !canSend;
-      $('sendBtn').title = !canWrite ? 'View only' : !all.length ? 'Nothing to send' : b.problems.length ? 'Fix the problems above first' : 'Sends ' + all.length + ' emails from the business mailbox';
+      $('sendBtn').title = !canWrite ? 'View only' : !all.length ? 'Nothing to send' : b.problems.length ? 'Fix the problems above first' : 'Sends ' + all.length + ' emails from your mailbox';
       $('forceBtn').style.display = (isAdmin && all.length && onlyDay) ? '' : 'none';
       renderStats();
     }
@@ -153,7 +160,7 @@
 
     function send(force) {
       var n = (batch.followUps || []).length + (batch.firsts || []).length;
-      if (!confirm('Send ' + n + ' emails now from the business mailbox?' + (force ? '\n\nToday is not a sending day. This is for the test batch.' : ''))) return;
+      if (!confirm('Send ' + n + ' emails now from your mailbox (' + (O.session.email || 'you') + ')?' + (force ? '\n\nToday is not a sending day. This is for the test batch.' : ''))) return;
       busy($('sendBtn'), true, 'Sending… (a few seconds each)'); $('forceBtn').style.display = 'none';
       api('sendTodayBatch', { force: !!force }).then(function (r) {
         var box = $('sendResult'); box.style.display = '';
@@ -185,6 +192,14 @@
       });
     });
     loadBatch(); loadWork();
+    function loadTrig() {
+      api('getTriggerStatus').then(function (t) { $('trigBar').style.display = t.needed ? '' : 'none'; }).catch(function () {});
+    }
+    on($('trigInstall'), 'click', function () {
+      busy($('trigInstall'), true, 'Installing…');
+      api('installTriggers').then(function (t) { toast('Reply check installed. It runs every ' + t.everyMinutes + ' minutes.', 'success'); $('trigBar').style.display = 'none'; }).catch(fail).finally(function () { busy($('trigInstall'), false, 'Install my reply check'); });
+    });
+    loadTrig();
     api('getSettings').then(function (st) { if (st.call_script_url) { $('callScript').href = st.call_script_url; $('callScript').style.display = ''; } }).catch(function () {});
   })();
 </script>

@@ -54,7 +54,8 @@ function _sampleMerge_(tpl, p, rep) {
 
 /** Which thread the sample should ride in: the latest email we sent this person that has a Gmail thread. */
 function _sampleThreadFor_(partnerId) {
-  const rows = _readTab_(TAB.EMAILS).filter(function (e) { return String(e['Partner ID']) === String(partnerId) && e['Gmail Thread ID'] && e['Sent At']; });
+  const me = _senderEmail_();   // a thread another person's mailbox started cannot be replied to from this one
+  const rows = _readTab_(TAB.EMAILS).filter(function (e) { return String(e['Partner ID']) === String(partnerId) && e['Gmail Thread ID'] && e['Sent At'] && _threadIsMine_(e, me); });
   // the conversation they replied to comes first; an earlier sample's own thread only as a fallback
   rows.sort(function (a, b) { return ((a['Step'] === 'sample report') - (b['Step'] === 'sample report')) || (new Date(b['Sent At']).getTime() - new Date(a['Sent At']).getTime()); });
   return rows[0] || null;
@@ -108,7 +109,7 @@ function sendSampleReport(partnerId, payload, now) {
   if (!body) throw new Error('Write a note to go with the report.');
   const thread = _sampleThreadFor_(partnerId);
   const blob = file.getBlob();
-  const senderName = String(settings[SETTING.SENDER_NAME] || '').trim();
+  const senderName = _repName_();
   let subject, sent;
   if (thread) {
     subject = String(payload.subject || ('Re: ' + String(thread['Subject'] || '').replace(/^Re:\s*/i, ''))).trim();

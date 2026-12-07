@@ -109,13 +109,18 @@ function saveQuoWatch(ids) {
 }
 
 /**
- * Tell Quo where to post. hookUrl is this web app's /exec URL (a deployment
- * with access "Anyone"). Replaces any webhook we registered before.
+ * Tell Quo where to post. hookUrl is the /exec URL of the "Quo webhook" deployment: a second
+ * deployment of this same script that executes as the owner with access "Anyone" (the app itself
+ * executes as the signed-in user since v0.19.0, which a server posting to us can never be).
+ * Replaces any webhook we registered before.
  */
 function quoRegisterWebhook(hookUrl) {
   _requireRole_(ADMIN_ROLES);
   hookUrl = String(hookUrl || '').trim();
-  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(hookUrl)) throw new Error('The hook URL must be this web app\'s /exec address (https://script.google.com/…/exec). The /dev address does not accept posts from outside.');
+  if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(hookUrl)) throw new Error('The hook URL must be a /exec address (https://script.google.com/…/exec). The /dev address does not accept posts from outside.');
+  // The app's own address runs as each signed-in person and only for the domain; Quo's server would hit the sign-in page.
+  let ownUrl = ''; try { ownUrl = String(ScriptApp.getService().getUrl() || '').replace(/\?.*$/, ''); } catch (err) { ownUrl = ''; }
+  if (ownUrl && /\/exec$/.test(ownUrl) && hookUrl === ownUrl) throw new Error('That is the app\'s own address, which runs as whoever is signed in. Quo needs the separate "Quo webhook" deployment (execute as Me, access Anyone): Apps Script → Deploy → New deployment, then paste that Web app URL.');
   // The /dev door and the /exec door have different deployment ids; a /dev id with "/exec" on the end is not a real address.
   const devUrl = String(_setting_(SETTING.DEV_URL) || '');   // only an explicit /dev URL; the fallback guess would flag the real /exec
   const devId = (devUrl.match(/\/s\/([^\/]+)\/dev/) || [])[1];

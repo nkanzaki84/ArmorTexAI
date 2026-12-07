@@ -144,7 +144,7 @@
       var c = data.campaign, vs = data.versions.filter(function (v) { return c.versions.indexOf(String(v.Letter)) !== -1; });
       var anyLocked = vs.some(function (v) { return String(v.Locked).toLowerCase() === 'yes'; });
       var m = multi();
-      var html = '<div class="card"><div class="hd"><h2>' + (m ? 'Wordings' : 'The email') + '</h2><span class="sub">plain text · street address + opt-out line · ends with a question · {{first}} {{name}} {{company}} {{area}} are filled in</span><div class="spacer"></div><span class="sub">' + (anyLocked ? '🔒 locked: sending has started' : 'editable until the first send') + '</span></div>' +
+      var html = '<div class="card"><div class="hd"><h2>' + (m ? 'Wordings' : 'The email') + '</h2><span class="sub">plain text · street address + opt-out line · ends with a question · {{first}} {{name}} {{company}} {{area}} {{rep}} are filled in</span><div class="spacer"></div><span class="sub">' + (anyLocked ? '🔒 locked: sending has started' : 'editable until the first send') + '</span></div>' +
         (vs.length ? vs.map(function (v) {
           var locked = String(v.Locked).toLowerCase() === 'yes';
           var ro = (!isAdmin || locked) ? ' readonly' : '';
@@ -314,7 +314,7 @@
 
     function renderSteps() {
       var steps = data.steps || [];
-      var html = '<div class="card"><div class="hd"><h2>Steps</h2><span class="sub">each step is its own email on its own date · street address + opt-out line · links allowed · {{first}} {{name}} {{company}} {{area}} are filled in</span><div class="spacer"></div>' + (isAdmin ? '<button class="btn primary sm" id="addStepBtn">+ Add a step</button>' : '') + '</div>' +
+      var html = '<div class="card"><div class="hd"><h2>Steps</h2><span class="sub">each step is its own email on its own date · street address + opt-out line · links allowed · {{first}} {{name}} {{company}} {{area}} {{rep}} are filled in</span><div class="spacer"></div>' + (isAdmin ? '<button class="btn primary sm" id="addStepBtn">+ Add a step</button>' : '') + '</div>' +
         (steps.length ? steps.map(function (st) {
           var ro = (!isAdmin || st.locked) ? ' readonly' : '', dis = (!isAdmin || st.locked) ? ' disabled' : '';
           return '<div class="card" style="margin:10px 12px;box-shadow:none"><div class="hd"><h3 style="margin:0">Step ' + esc(st.n) + '</h3>' + (st.locked ? '<span class="pill">🔒 sent to ' + st.sent + '</span>' : st.problems.length ? '<span class="pill warn">' + st.problems.length + ' to fix</span>' : '<span class="pill ok">ready</span>') + '<div class="spacer"></div>' + (isAdmin && !st.locked ? '<button type="button" class="btn sm ghost" data-remove-step="' + esc(st.n) + '">Remove</button>' : '') + '</div>' +
@@ -412,7 +412,7 @@
         var real = b.problems.filter(function (p) { return !/not a sending day/.test(p); });
         if (real.length) return toast(real[0], 'error');
         if (!n) return toast('Nothing to send: everyone in this campaign has been emailed, or the daily cap is used up.', 'error');
-        if (!confirm('Send ' + n + ' email' + (n === 1 ? '' : 's') + ' from this campaign now, from the business mailbox?')) return;
+        if (!confirm('Send ' + n + ' email' + (n === 1 ? '' : 's') + ' from this campaign now, from your mailbox?')) return;
         busy($('sendNowBtn'), true, 'Sending…');
         api('sendCampaignNow', id).then(function (r) {
           if (r.problems && r.problems.length) return toast(r.problems[0], 'error');

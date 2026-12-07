@@ -194,8 +194,10 @@ function _campaignSummary_(c, partners, emails, events) {
 }
 
 /** One campaign: summary, its letters, per-letter stats, audience, plan. Any role. */
-function getCampaign(id) {
+function getCampaign(id, opts) {
   _requireRole_(ROLES.map(function (r) { return r.key; }));
+  opts = opts || {};
+  const now = opts.now ? new Date(opts.now) : new Date();   // tests inject a clock
   const c = _campaignById_(id);
   const partners = _readTab_(TAB.PARTNERS);
   const emails = _readTab_(TAB.EMAILS);
@@ -209,7 +211,7 @@ function getCampaign(id) {
     steps: _isSeries_(c) ? listSteps(id) : [],
     stats: getCampaignStats(id),
     audience: campaignAudience(id),
-    plan: _isSeries_(c) ? { days: [], people: {}, firstsLeft: 0, followUpsQueued: 0, cap: 0, sendingDays: '', finish: '' } : _campaignPlan_(c, partners, emails, new Date()),
+    plan: _isSeries_(c) ? { days: [], people: {}, firstsLeft: 0, followUpsQueued: 0, cap: 0, sendingDays: '', finish: '' } : _campaignPlan_(c, partners, emails, now),
     lists: listSourceLists(),
     reengageDays: _campaignCtx_().reengageDays,
     curated: listLists(),

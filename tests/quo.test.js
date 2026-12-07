@@ -63,16 +63,17 @@ function quoApi(ctx, state) {
 /** An app with a partner (Terri, 903-555-0123), Quo connected and the webhook registered. */
 function connectedApp() {
   const ctx = { user: OWNER, appUrl: 'https://script.google.com/a/macros/armortexroofs.com/s/ABC/exec' };
+  const HOOK_URL = 'https://script.google.com/macros/s/HOOKDEPLOY/exec';   // the separate "Quo webhook" deployment
   const app = loadApp(ctx);
   app.setup();
   app.saveUser({ email: TANNER, name: 'Tanner', role: 'sales' });
   app.importPartners('Name,Email,Phone,Brokerage\nTerri Searcy,terri@example.com,(903) 555-0123,Texas Real Estate Executives\nCarla Conley,carla@example.com,903-555-0124,TREE', { sourceList: 'tyler', rep: TANNER });
   const state = quoApi(ctx, {});
   app.saveQuoApiKey('key-123');
-  app.quoRegisterWebhook(ctx.appUrl);
+  app.quoRegisterWebhook(HOOK_URL);
   const token = app.PropertiesService.getScriptProperties().getProperty('QUO_HOOK_TOKEN');
   const post = (envelope, params) => app.doPost({ parameter: Object.assign({ src: 'quo', token: token }, params || {}), postData: { contents: JSON.stringify(envelope) } });
-  return { app, ctx, state, token, post };
+  return { app, ctx, state, token, post, HOOK_URL };
 }
 
 function callEnvelope(type, resource, extra) {
@@ -96,7 +97,7 @@ test('connecting: a bad key is refused and not kept; a good key lists numbers an
 });
 
 test('registering the webhook: /exec only, token in the URL, events + numbers sent, old one deleted', () => {
-  const { app, ctx, state } = connectedApp();
+  const { app, ctx, state, HOOK_URL } = connectedApp();
   assert.equal(state.webhooks.length, 1);
   const hook = state.webhooks[0];
   assert.ok(/^https:\/\/script\.google\.com\/.+\/exec\?src=quo&token=[A-Za-z0-9]+$/.test(hook.url), hook.url);
@@ -106,6 +107,8 @@ test('registering the webhook: /exec only, token in the URL, events + numbers se
   // the /dev deployment id with /exec on the end is the trap Brian fell into on 2026-11-22
   app.saveSettings({ dev_url: 'https://script.google.com/a/macros/x/s/DEVID123/dev' });
   assert.throws(() => app.quoRegisterWebhook('https://script.google.com/a/macros/x/s/DEVID123/exec'), /Manage deployments/);
+  // the app's own address runs as the signed-in person since v0.19.0; Quo needs the webhook deployment
+  assert.throws(() => app.quoRegisterWebhook(ctx.appUrl), /Quo webhook/);
   // narrowing the numbers re-registers and removes the old webhook
   app.saveQuoWatch(['PN1']);
   assert.equal(state.webhooks.length, 2);
@@ -117,7 +120,7 @@ test('registering the webhook: /exec only, token in the URL, events + numbers se
   // Tanner cannot touch any of this
   ctx.user = TANNER;
   assert.throws(() => app.quoStatus(), /cannot do that/);
-  assert.throws(() => app.quoRegisterWebhook(ctx.appUrl), /cannot do that/);
+  assert.throws(() => app.quoRegisterWebhook(HOOK_URL), /cannot do that/);
   ctx.user = OWNER;
 });
 
@@ -202,7 +205,7 @@ test('texts: one in, one out; an incoming text shows under Today\'s replies and 
   const evs = app.$rows('Events').filter(e => e['Partner ID'] === terri.ID);
   assert.deepEqual(evs.map(e => [e.Kind, e.Direction, e.Outcome, e.By]), [['text', 'in', 'received', 'quo'], ['text', 'out', 'sent', TANNER]]);
   assert.equal(evs[0].Snippet, 'Can you look at 214 Bayhills Dr?');
-  const work = app.getTodayWork({ rep: 'all' });
+  const work = app.getTodayWork({ rep: 'all', now: NOW });
   assert.deepEqual(work.replies.map(x => x.event.Kind), ['text']);
   assert.deepEqual(work.calls.map(p => [p.Name, p.why]), [['Terri Searcy', 'replied']]);
   assert.equal(app.getPartner(terri.ID).metrics.texts, 2);
