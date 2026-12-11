@@ -183,7 +183,7 @@ test('schedule plan draws the days out; results list everyone with sent, follow-
   app.saveVersion('B', { subject: 'B', body: BODY, followUpBody: 'Hi {{first}}, still interested?' }, id);
   app.saveCampaign(id, { status: 'running' });
   app.sendTodayBatch({ now: new Date('2026-12-01T15:00:00Z') });
-  const after = app.getCampaign(id).plan;
+  const after = app.getCampaign(id, { now: '2026-12-01T16:00:00Z' }).plan;
   const queued = after.days.find(d => d.followUps > 0);
   assert.equal(queued.date, '2026-12-08', 'queued for Mon Dec 7, drawn on the next sending day');
   assert.equal(queued.followUps, 10);

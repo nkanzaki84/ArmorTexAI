@@ -44,7 +44,7 @@ test('validateVersion enforces address, opt-out, plain text, closing question', 
   assert.ok(bad.some(p => /business address/.test(p)));
   assert.ok(bad.some(p => /link/.test(p)));
   assert.ok(bad.some(p => /HTML/.test(p)));
-  assert.ok(bad.some(p => /asking for a reply/.test(p)));
+  assert.ok(!bad.some(p => /asking for a reply/.test(p)), 'the question rule is gone (2026-12-11)');
   deq(app.validateVersion({ Channel: 'postcard', Body: '' }), [], 'postcards are not email-validated');
 });
 

@@ -52,32 +52,32 @@ function saveVersion(letter, payload, campaignId) {
  *   - body ends by asking for a reply (a question mark in the last 200 chars)
  * Returns an array of problem strings; empty = ok.
  */
+/** Quotes and spacing made uniform, so "no thanks" matches 'no thanks' and ‘no thanks’, and a wrapped line still matches. */
+function _footerKey_(s) { return String(s || '').toLowerCase().replace(/[\u2018\u2019\u201c\u201d"']/g, "'").replace(/\s+/g, ' ').trim(); }
+/** The two footer lines every email must carry, matched loosely on quotes and whitespace. */
+function _footerProblems_(body) {
+  const problems = [];
+  const key = _footerKey_(body);
+  const addr = String(_setting_(SETTING.BUSINESS_ADDRESS) || '').trim();
+  if (!addr) problems.push('Business address setting is empty (Settings).');
+  else if (key.indexOf(_footerKey_(addr)) === -1) problems.push('Body does not contain the business address.');
+  const optOut = String(_setting_(SETTING.OPT_OUT_LINE) || '').trim();
+  if (!optOut) problems.push('Opt-out line setting is empty (Settings).');
+  else if (key.indexOf(_footerKey_(optOut)) === -1) problems.push('Body does not contain the opt-out line.');
+  return problems;
+}
+
 function validateVersion(v) {
   const problems = [];
   if (String(v['Channel'] || 'email') !== 'email') return problems;
   const subject = String(v['Subject'] || '').trim();
   const body = String(v['Body'] || '');
-  const lower = body.toLowerCase();
   if (!subject) problems.push('No subject.');
   if (!body.trim()) problems.push('No body.');
-  const addr = String(_setting_(SETTING.BUSINESS_ADDRESS) || '').trim();
-  if (!addr) problems.push('Business address setting is empty (Settings).');
-  else if (lower.indexOf(addr.toLowerCase()) === -1) problems.push('Body does not contain the business address.');
-  const optOut = String(_setting_(SETTING.OPT_OUT_LINE) || '').trim();
-  if (!optOut) problems.push('Opt-out line setting is empty (Settings).');
-  else if (lower.indexOf(optOut.toLowerCase()) === -1) problems.push('Body does not contain the opt-out line.');
+  _footerProblems_(body).forEach(function (p) { problems.push(p); });
   if (/https?:\/\/|www\./i.test(body)) problems.push('Body contains a link (first email must have none).');
   if (/<[a-z][\s\S]*>/i.test(body)) problems.push('Body contains HTML.');
-  // ends with a question: judged on the message itself, with the footer (address, opt-out, signature, P.S.) set aside
-  const lines = body.split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-  const isFooter = function (l) {
-    const low = l.toLowerCase();
-    return (addr && low.indexOf(addr.toLowerCase()) !== -1) || (optOut && low.indexOf(optOut.toLowerCase()) !== -1) || /^p\.?s\.?\b/i.test(l) || /^\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/.test(l) || /^(regards|thanks|best|cheers|sincerely)[,!.]?$/i.test(l) || (l.length <= 40 && !/[.?!]$/.test(l));   // short bare lines are signature lines
-  };
-  let i = lines.length;
-  while (i > 0 && isFooter(lines[i - 1])) i--;
-  const closing = lines.slice(0, i).join('\n').slice(-300);
-  if (!/\?/.test(closing) && !/\?/.test(body.slice(-300))) problems.push('Body should end by asking for a reply (a question right before the signature).');
+  // The "ends with a question" rule was dropped on 2026-12-11 (Brian: "i want to remove the ask for a reply rule").
   const unknown = _unknownPlaceholders_(subject + '\n' + body + '\n' + String(v['Follow Up Body'] || ''));
   if (unknown.length) problems.push('Unknown fill-in word' + (unknown.length === 1 ? '' : 's') + ': ' + unknown.map(function (u) { return '{{' + u + '}}'; }).join(', ') + '. The app knows {{first}}, {{name}}, {{company}} and {{area}} (also {{first name}}, {{brokerage}}, {{city}}).');
   return problems;

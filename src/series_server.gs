@@ -24,15 +24,9 @@ function validateStep(v) {
   if (!v['Send On']) problems.push('No date.');
   const subject = String(v['Subject'] || '').trim();
   const body = String(v['Body'] || '');
-  const lower = body.toLowerCase();
   if (!subject) problems.push('No subject.');
   if (!body.trim()) problems.push('No body.');
-  const addr = String(_setting_(SETTING.BUSINESS_ADDRESS) || '').trim();
-  if (!addr) problems.push('Business address setting is empty (Settings).');
-  else if (lower.indexOf(addr.toLowerCase()) === -1) problems.push('Body does not contain the business address.');
-  const optOut = String(_setting_(SETTING.OPT_OUT_LINE) || '').trim();
-  if (!optOut) problems.push('Opt-out line setting is empty (Settings).');
-  else if (lower.indexOf(optOut.toLowerCase()) === -1) problems.push('Body does not contain the opt-out line.');
+  _footerProblems_(body).forEach(function (p) { problems.push(p); });
   if (/<[a-z][\s\S]*>/i.test(body)) problems.push('Body contains HTML.');
   const unknown = _unknownPlaceholders_(subject + '\n' + body);
   if (unknown.length) problems.push('Unknown fill-in word' + (unknown.length === 1 ? '' : 's') + ': ' + unknown.map(function (u) { return '{{' + u + '}}'; }).join(', ') + '.');

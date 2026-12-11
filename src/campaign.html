@@ -144,7 +144,7 @@
       var c = data.campaign, vs = data.versions.filter(function (v) { return c.versions.indexOf(String(v.Letter)) !== -1; });
       var anyLocked = vs.some(function (v) { return String(v.Locked).toLowerCase() === 'yes'; });
       var m = multi();
-      var html = '<div class="card"><div class="hd"><h2>' + (m ? 'Wordings' : 'The email') + '</h2><span class="sub">plain text · street address + opt-out line · ends with a question · {{first}} {{name}} {{company}} {{area}} {{rep}} are filled in</span><div class="spacer"></div><span class="sub">' + (anyLocked ? '🔒 locked: sending has started' : 'editable until the first send') + '</span></div>' +
+      var html = '<div class="card"><div class="hd"><h2>' + (m ? 'Wordings' : 'The email') + '</h2><span class="sub">plain text · street address + opt-out line · {{first}} {{name}} {{company}} {{area}} {{rep}} are filled in</span><div class="spacer"></div><span class="sub">' + (anyLocked ? '🔒 locked: sending has started' : 'editable until the first send') + '</span></div>' +
         (vs.length ? vs.map(function (v) {
           var locked = String(v.Locked).toLowerCase() === 'yes';
           var ro = (!isAdmin || locked) ? ' readonly' : '';
@@ -225,9 +225,10 @@
     function insertFooter(ta) {
       var f = (data && data.footer) || {}, lines = [];
       if (!f.address || !f.optOut) { toast('Fill in the business address and opt-out line on Settings → Sending first.', 'error'); return; }
-      var lower = ta.value.toLowerCase();
-      if (lower.indexOf(f.address.toLowerCase()) === -1) lines.push(f.address);
-      if (lower.indexOf(f.optOut.toLowerCase()) === -1) lines.push(f.optOut);
+      var key = function (s) { return String(s || '').toLowerCase().replace(/[\u2018\u2019\u201c\u201d"']/g, "'").replace(/\s+/g, ' ').trim(); };
+      var have = key(ta.value);
+      if (have.indexOf(key(f.address)) === -1) lines.push(f.address);
+      if (have.indexOf(key(f.optOut)) === -1) lines.push(f.optOut);
       if (!lines.length) { toast('Both are already in this email.', 'success'); return; }
       ta.value = ta.value.replace(/\s+$/, '') + '\n\n' + lines.join('\n') + '\n';
       ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length;
